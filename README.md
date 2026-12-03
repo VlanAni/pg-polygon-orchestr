@@ -14,7 +14,7 @@
 
 ```bash
 git clone <repo_url>
-cd pg-polygon-orchestr/project
+cd pg-polygon-orchestr
 uv sync
 ```
 
