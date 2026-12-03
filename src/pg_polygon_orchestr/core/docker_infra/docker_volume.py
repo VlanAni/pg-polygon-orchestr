@@ -34,17 +34,8 @@ class DockerVolume(Entity):
     def type(self) -> InfraType:
         return InfraType.DOCKER
 
-    def deploy(self, **options: str) -> None:
-        if self.__is_state_as_required(required=EntityState.REMOVED):
-            raise common_exceptions.EntityIsRemovedException(
-                f"the volume {self.__inf_name} is removed"
-            )
-
-        if self.__is_state_as_required(required=EntityState.DEPLOYED):
-            raise common_exceptions.EntityIsAlreadyDeployed(
-                f"the volume {self.__inf_name} is deployed"
-            )
-
+    def deploy(self) -> None:
+        self._require_not_deployed()
         self.__deploy()
 
     def undeploy(self) -> None:

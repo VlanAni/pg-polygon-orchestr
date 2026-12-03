@@ -18,7 +18,7 @@ from .fixtures import nonexistent_host_path
 from .fixtures import CONTAINER_MOUNT_DIR
 from .fixtures import CONTAINER_MOUNT_FILE
 
-pytestmark = pytest.mark.integration
+pytestmark = pytest.mark.docker
 
 
 def _docker_daemon_available() -> bool:
@@ -49,7 +49,7 @@ class TestDockerMount:
         volume = deployer.add_docker_volume(name="test_volume")
 
         volume.deploy()
-        node.deploy(
+        node.configure_deploy(
             volume_mount_configs=[
                 VolumeMountConfig(
                     volume=volume,
@@ -58,10 +58,11 @@ class TestDockerMount:
                 )
             ]
         )
+        node.deploy()
 
         node.start()
 
-        result = node.exec("sh -c 'echo test > /app/mounted_data/file.txt'")
+        result = node.exec("echo test > /app/mounted_data/file.txt")
         assert check_exit_code(result, 0, True)
 
         node.stop(1)
@@ -80,7 +81,7 @@ class TestDockerMount:
         volume = deployer.add_docker_volume(name="test_volume")
 
         volume.deploy()
-        node.deploy(
+        node.configure_deploy(
             volume_mount_configs=[
                 VolumeMountConfig(
                     volume=volume,
@@ -89,10 +90,11 @@ class TestDockerMount:
                 )
             ]
         )
+        node.deploy()
 
         node.start()
 
-        result = node.exec("sh -c 'echo test > /app/mounted_data/file.txt'")
+        result = node.exec("echo test > /app/mounted_data/file.txt")
         assert check_exit_code(result, 0, False)
 
     def test_MOUNT_3__mount_directory_write_from_container_visible_on_host(
@@ -104,7 +106,7 @@ class TestDockerMount:
         filename = "from_container.txt"
         content = "written inside container"
 
-        node.deploy(
+        node.configure_deploy(
             bind_mount_configs=[
                 BindMountConfig(
                     host_mnt=BindMount(src=host_temp_dir),
@@ -113,11 +115,12 @@ class TestDockerMount:
                 )
             ]
         )
+        node.deploy()
 
         node.start()
 
         result = node.exec(
-            command=f"sh -c \"echo -n '{content}' > {CONTAINER_MOUNT_DIR}/{filename}\""
+            command=f"echo -n '{content}' > {CONTAINER_MOUNT_DIR}/{filename}"
         )
 
         assert check_exit_code(exec_result=result, expected=0, equal=True)
@@ -145,7 +148,7 @@ class TestDockerMount:
         config = NodeConfig(base_image="alpine", cpu_limit=1, mem_limit="256m")
 
         node = deployer.node_from_config(name="test_node", config=config)
-        node.deploy(
+        node.configure_deploy(
             bind_mount_configs=[
                 BindMountConfig(
                     host_mnt=BindMount(src=host_temp_dir),
@@ -154,10 +157,11 @@ class TestDockerMount:
                 )
             ]
         )
+        node.deploy()
 
         node.start()
 
-        result = node.exec(command=f'sh -c "cat {CONTAINER_MOUNT_DIR}/{filename}"')
+        result = node.exec(command=f"cat {CONTAINER_MOUNT_DIR}/{filename}")
 
         assert check_exit_code(exec_result=result, expected=0, equal=True)
         assert content in result.stdout  # type: ignore
@@ -169,7 +173,7 @@ class TestDockerMount:
 
         config = NodeConfig(base_image="alpine", cpu_limit=1, mem_limit="256m")
         node = deployer.node_from_config(name="test_node", config=config)
-        node.deploy(
+        node.configure_deploy(
             bind_mount_configs=[
                 BindMountConfig(
                     host_mnt=BindMount(src=host_file_path),
@@ -178,9 +182,10 @@ class TestDockerMount:
                 )
             ]
         )
+        node.deploy()
         node.start()
 
-        result = node.exec(f'sh -c "cat {CONTAINER_MOUNT_FILE}"')
+        result = node.exec(f"cat {CONTAINER_MOUNT_FILE}")
 
         assert check_exit_code(exec_result=result, expected=0, equal=True)
         assert expected_content == result.stdout  # type: ignore
@@ -214,19 +219,18 @@ class TestDockerMount:
         )
 
         for node in [node_a, node_b]:
-            node.deploy(volume_mount_configs=[vmc])
+            node.configure_deploy(volume_mount_configs=[vmc])
+            node.deploy()
             node.start()
 
-        write_result = node_a.exec("sh -c 'echo from_node_a > /shared/shared.txt'")
+        write_result = node_a.exec("echo from_node_a > /shared/shared.txt")
         assert check_exit_code(write_result, 0, True)
 
         read_result = node_b.exec("cat /shared/shared.txt")
         assert check_exit_code(read_result, 0, True)
         assert "from_node_a" in read_result.stdout  # type: ignore
 
-        write_back_result = node_b.exec(
-            "sh -c 'echo from_node_b >> /shared/shared.txt'"
-        )
+        write_back_result = node_b.exec("echo from_node_b >> /shared/shared.txt")
         assert check_exit_code(write_back_result, 0, True)
 
         reread_result = node_a.exec("cat /shared/shared.txt")

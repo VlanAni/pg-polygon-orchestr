@@ -27,7 +27,7 @@ from .fixtures import host_temp_dir
 
 from .fixtures import CONTAINER_MOUNT_DIR
 
-pytestmark = pytest.mark.integration
+pytestmark = pytest.mark.docker
 
 
 def _docker_daemon_available() -> bool:
@@ -62,13 +62,14 @@ class TestDockerSnapshot:
 
         gateway = next(ipv4_subnet.hosts())
 
-        net.deploy(
+        net.configure_deploy(
             subnet_configs=[
                 SubnetConfig(label="1", subnet=ipv4_subnet, gateway=gateway)
             ]
         )
+        net.deploy()
         vol.deploy()
-        node.deploy(
+        node.configure_deploy(
             volume_mount_configs=[
                 VolumeMountConfig(
                     volume=vol,
@@ -77,6 +78,7 @@ class TestDockerSnapshot:
                 )
             ]
         )
+        node.deploy()
 
         node.start()
 
@@ -132,13 +134,14 @@ class TestDockerSnapshot:
             n.deploy()
             n.start()
 
-        net.deploy(
+        net.configure_deploy(
             subnet_configs=[
                 SubnetConfig(
                     label="1", subnet=ipv4_subnet, gateway=next(ipv4_subnet.hosts())
                 )
             ]
         )
+        net.deploy()
 
         net.connect(node=node_a, subnet_label=net.subnets()[0].label)
         net.connect(node=node_c, subnet_label=net.subnets()[0].label)
@@ -185,16 +188,18 @@ class TestDockerSnapshot:
         )
 
         for node in [node_a, node_b, node_c]:
-            node.deploy(volume_mount_configs=[vmc])
+            node.configure_deploy(volume_mount_configs=[vmc])
+            node.deploy()
             node.start()
 
-        net.deploy(
+        net.configure_deploy(
             subnet_configs=[
                 SubnetConfig(
                     label="1", subnet=ipv4_subnet, gateway=next(ipv4_subnet.hosts())
                 )
             ]
         )
+        net.deploy()
 
         net.connect(node=node_a, subnet_label=net.subnets()[0].label)
         net.connect(node=node_b, subnet_label=net.subnets()[0].label)
@@ -208,9 +213,7 @@ class TestDockerSnapshot:
             tres = node.exec(command=f"touch {pwd}/text.txt")
             assert check_exit_code(exec_result=tres, expected=0, equal=True)
 
-            echo = node.exec(
-                command=f"sh -c \"echo '{node.inf_name}' > {pwd}/text.txt\""
-            )
+            echo = node.exec(command=f"echo '{node.inf_name}' > {pwd}/text.txt")
             assert check_exit_code(exec_result=echo, expected=0, equal=True)
 
         snap_desc = deployer.make_snapshot(snapshot_name="my_snapshot", online=True)
@@ -256,7 +259,7 @@ class TestDockerSnapshot:
     ):
         node_config = NodeConfig(base_image="alpine", cpu_limit=1, mem_limit="256m")
         node = deployer.node_from_config(name="node_a", config=node_config)
-        node.deploy(
+        node.configure_deploy(
             bind_mount_configs=[
                 BindMountConfig(
                     host_mnt=BindMount(src=host_temp_dir),
@@ -265,13 +268,14 @@ class TestDockerSnapshot:
                 )
             ]
         )
+        node.deploy()
         node.start()
 
         filename = "before_snapshot.txt"
         content = "data written before making a snapshot"
 
         write_result = node.exec(
-            command=f"sh -c \"echo -n '{content}' > {CONTAINER_MOUNT_DIR}/{filename}\""
+            command=f"echo -n '{content}' > {CONTAINER_MOUNT_DIR}/{filename}"
         )
         assert check_exit_code(exec_result=write_result, expected=0, equal=True)
 
@@ -294,7 +298,7 @@ class TestDockerSnapshot:
         restored_node.start()
 
         read_result = restored_node.exec(
-            command=f'sh -c "cat {CONTAINER_MOUNT_DIR}/{filename}"'
+            command=f"cat {CONTAINER_MOUNT_DIR}/{filename}"
         )
         assert check_exit_code(exec_result=read_result, expected=0, equal=True)
         assert content in read_result.stdout  # type: ignore
@@ -302,7 +306,7 @@ class TestDockerSnapshot:
         new_filename = "after_restore.txt"
         new_content = "data written after restoring from snapshot"
         write_after_restore = restored_node.exec(
-            command=f"sh -c \"echo -n '{new_content}' > {CONTAINER_MOUNT_DIR}/{new_filename}\""
+            command=f"echo -n '{new_content}' > {CONTAINER_MOUNT_DIR}/{new_filename}"
         )
         assert check_exit_code(exec_result=write_after_restore, expected=0, equal=True)
 
@@ -351,27 +355,30 @@ class TestDockerSnapshot:
 
         volume.deploy()
 
-        net.deploy(
+        net.configure_deploy(
             subnet_configs=[
                 SubnetConfig(
                     label="1", subnet=ipv4_subnet, gateway=next(ipv4_subnet.hosts())
                 )
             ]
         )
+        net.deploy()
 
-        node_a.deploy(
+        node_a.configure_deploy(
             volume_mount_configs=[
                 VolumeMountConfig(volume=volume, dst=VOLUME_MOUNT_PATH, ro=False)
             ]
         )
+        node_a.deploy()
 
-        node_b.deploy(
+        node_b.configure_deploy(
             volume_mount_configs=[
                 VolumeMountConfig(volume=volume, dst=VOLUME_MOUNT_PATH, ro=False)
             ]
         )
+        node_b.deploy()
 
-        database.deploy(
+        database.configure_deploy(
             bind_mount_configs=[
                 BindMountConfig(
                     host_mnt=BindMount(
@@ -382,6 +389,7 @@ class TestDockerSnapshot:
                 )
             ]
         )
+        database.deploy()
 
         node_a.start()
         node_b.start()
@@ -391,9 +399,7 @@ class TestDockerSnapshot:
         net.connect(node=node_b, subnet_label=net.subnets()[0].label)
         net.connect(node=database, subnet_label=net.subnets()[0].label)
 
-        database.exec(
-            command=f"sh -c 'apt-get update && apt-get install -y iputils-ping'"
-        )
+        database.exec(command=f"apt-get update && apt-get install -y iputils-ping")
 
         a_ping_b = node_a.exec(f"ping -c 1 {node_b.real_name}")
         a_ping_db = node_a.exec(f"ping -c 1 {database.real_name}")
@@ -410,10 +416,10 @@ class TestDockerSnapshot:
         assert check_exit_code(db_ping_b, 0, True)
 
         write_a = node_a.exec(
-            f"sh -c 'echo node_a_data > {VOLUME_MOUNT_PATH}/marker_{node_a.inf_name}.txt'"
+            f"echo node_a_data > {VOLUME_MOUNT_PATH}/marker_{node_a.inf_name}.txt"
         )
         write_b = node_b.exec(
-            f"sh -c 'echo node_b_data > {VOLUME_MOUNT_PATH}/marker_{node_b.inf_name}.txt'"
+            f"echo node_b_data > {VOLUME_MOUNT_PATH}/marker_{node_b.inf_name}.txt"
         )
         assert check_exit_code(write_a, 0, True)
         assert check_exit_code(write_b, 0, True)
@@ -425,17 +431,17 @@ class TestDockerSnapshot:
         assert "node_a_data" in read_a.stdout  # type: ignore
         assert "node_b_data" in read_b.stdout  # type: ignore
 
-        update_result = database.exec("sh -c 'apt-get update -qq'")
+        update_result = database.exec("apt-get update -qq")
         assert check_exit_code(update_result, 0, True)
 
-        toolchain_install = database.exec("sh -c 'apt-get install -y -qq git gcc'")
+        toolchain_install = database.exec("apt-get install -y -qq git gcc")
         assert check_exit_code(toolchain_install, 0, True)
 
-        gcc_check_before = database.exec("sh -c 'gcc --version'")
+        gcc_check_before = database.exec("gcc --version")
         assert check_exit_code(gcc_check_before, 0, True)
 
         repo_check_before = database.exec(
-            f"sh -c 'test -f {POSTGRES_SRC_MOUNT}/postgresql/configure.ac'"
+            f"test -f {POSTGRES_SRC_MOUNT}/postgresql/configure.ac"
         )
         assert check_exit_code(repo_check_before, 0, True)
 
@@ -457,11 +463,11 @@ class TestDockerSnapshot:
         restored_database.start()
 
         repo_check_after = restored_database.exec(
-            f"sh -c 'test -f {POSTGRES_SRC_MOUNT}/postgresql/configure.ac'"
+            f"test -f {POSTGRES_SRC_MOUNT}/postgresql/configure.ac"
         )
         assert check_exit_code(repo_check_after, 0, True)
 
-        gcc_check_after = restored_database.exec("sh -c 'gcc --version'")
+        gcc_check_after = restored_database.exec("gcc --version")
         assert check_exit_code(gcc_check_after, 0, True)
 
         loaded_deployer.destroy_infra()

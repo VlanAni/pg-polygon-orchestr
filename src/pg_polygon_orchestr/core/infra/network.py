@@ -17,7 +17,7 @@ class Network(Entity):
         self,
         node: Node | str,
         subnet_label: str,
-        addr: ipaddress.IPv4Address | None = None,
+        addr: str | ipaddress.IPv4Address | None = None,
     ) -> None:
         pass
 

@@ -14,7 +14,6 @@ from ..mount import BindMountConfig
 from ..infra import Deployer
 from ..docker_infra import (
     DockerVolume,
-    DockerNetwork,
     DockerNode,
     DockerDeployer,
     VolumeMountConfig,
@@ -397,7 +396,6 @@ class SnapshotInfraBuilder:
             )
 
         node = deployer.node_from_config(name=name, config=nc)
-        node = typing.cast(DockerNode, node)
 
         if state == EntityState.DEPLOYED.name:
             image_tar_name = f"nodes/{id}.tar"
@@ -455,76 +453,70 @@ class SnapshotInfraBuilder:
                     image=loaded_image, image_tag=new_tag
                 )
 
-            bind_mount_configs: list[BindMountConfig] = []
-            volume_mount_configs: list[VolumeMountConfig] = []
+        bind_mount_configs: list[BindMountConfig] = []
+        volume_mount_configs: list[VolumeMountConfig] = []
 
-            if "bind_mount_configs" in node_data:
-                for bmc_data in node_data["bind_mount_configs"]:
+        if "bind_mount_configs" in node_data:
+            for bmc_data in node_data["bind_mount_configs"]:
+
+                try:
+                    bmc = BindMountConfig.from_dict(data=bmc_data)
+                except Exception as err:
+                    raise docker_exceptions.FailedToBuildDockerNode(
+                        f"failed to create a BindMountConfig"
+                    ) from err
+
+                bind_mount_configs.append(bmc)
+
+        if "volume_mount_configs" in node_data:
+            for vmc_data in node_data["volume_mount_configs"]:
+
+                try:
+                    volume_id = vmc_data["volume"]
+                except Exception as err:
+                    raise docker_exceptions.FailedToBuildDockerNode(
+                        f"failed to get a Docker Volume UUID from JSON-Encoded data"
+                    ) from err
+
+                volume = volume_map.get(volume_id)
+
+                if volume is None:
+                    raise docker_exceptions.FailedToBuildDockerNode(
+                        f"failed to find a Docker Volume with id {volume_id}"
+                    )
+
+                vmc_signature = inspect.signature(
+                    VolumeMountConfig
+                ).parameters.keys()
+                vmc_init_args: dict[str, typing.Any] = {"volume": volume}
+
+                for arg_name in vmc_signature:
+
+                    if arg_name in vmc_init_args:
+                        continue
 
                     try:
-                        bmc = BindMountConfig.from_dict(data=bmc_data)
+                        arg_value = vmc_data[arg_name]
                     except Exception as err:
                         raise docker_exceptions.FailedToBuildDockerNode(
-                            f"failed to create a BindMountConfig"
+                            f"failed to fetch {arg_name} value from JSON-Encoded data"
                         ) from err
 
-                    bind_mount_configs.append(bmc)
+                    vmc_init_args[arg_name] = arg_value
 
-            else:
-                raise docker_exceptions.FailedToBuildDockerNode(
-                    f'JSON Encoded data does not include "bind_mount_configs"'
-                )
+                volume_mount_configs.append(VolumeMountConfig(**vmc_init_args))
 
-            if "volume_mount_configs" in node_data:
-                for vmc_data in node_data["volume_mount_configs"]:
-
-                    try:
-                        volume_id = vmc_data["volume"]
-                    except Exception as err:
-                        raise docker_exceptions.FailedToBuildDockerNode(
-                            f"failed to get a Docker Volume UUID from JSON-Encoded data"
-                        ) from err
-
-                    volume = volume_map.get(volume_id)
-
-                    if volume is None:
-                        raise docker_exceptions.FailedToBuildDockerNode(
-                            f"failed to find a Docker Volume with id {volume_id}"
-                        )
-
-                    vmc_signature = inspect.signature(
-                        VolumeMountConfig
-                    ).parameters.keys()
-                    vmc_init_args: dict[str, typing.Any] = {"volume": volume}
-
-                    for arg_name in vmc_signature:
-
-                        if arg_name in vmc_init_args:
-                            continue
-
-                        try:
-                            arg_value = vmc_data[arg_name]
-                        except Exception as err:
-                            raise docker_exceptions.FailedToBuildDockerNode(
-                                f"failed to fetch {arg_name} value from JSON-Encoded data"
-                            ) from err
-
-                        vmc_init_args[arg_name] = arg_value
-
-                    volume_mount_configs.append(VolumeMountConfig(**vmc_init_args))
-
-            try:
-
-                node.deploy(
-                    bind_mount_configs=bind_mount_configs,
-                    volume_mount_configs=volume_mount_configs,
-                )
-
-            except Exception as err:
-
-                raise docker_exceptions.FailedToBuildDockerNode(
-                    f"failed to deploy node {node.inf_name}"
-                ) from err
+        try:
+            node.configure_deploy(
+                bind_mount_configs=bind_mount_configs,
+                volume_mount_configs=volume_mount_configs,
+            )
+            if state == EntityState.DEPLOYED.name:
+                node.deploy()
+        except Exception as err:
+            raise docker_exceptions.FailedToBuildDockerNode(
+                f"failed to configure or deploy node {node.inf_name}"
+            ) from err
 
         return node
 
@@ -576,40 +568,26 @@ class SnapshotInfraBuilder:
             ) from err
 
         net = deployer.network_from_config(name=name, config=nc)
-        net = typing.cast(DockerNetwork, net)
+
+        try:
+            subnets_data = net_data.get("subnets_data") or {}
+            subnet_configs = [
+                SubnetConfig(
+                    label=label,
+                    subnet=ip_data["subnet"],
+                    gateway=ip_data["gateway"],
+                )
+                for label, ip_data in subnets_data.items()
+            ]
+            net.configure_deploy(subnet_configs=subnet_configs)
+            if state == EntityState.DEPLOYED.name:
+                net.deploy()
+        except Exception as err:
+            raise docker_exceptions.FailedToBuildDockerNetwork(
+                f"failed to configure or deploy network {net.inf_name}"
+            ) from err
 
         if state == EntityState.DEPLOYED.name:
-            try:
-                subnets_data = net_data["subnets_data"]
-
-                subnet_configs: list[SubnetConfig] = []
-
-                for label, ip_data in subnets_data.items():
-                    config_values = ip_data
-                    config_values["label"] = label
-
-                    subnet_configs.append(
-                        SubnetConfig(
-                            **{
-                                field: config_values[field]
-                                for field in inspect.signature(
-                                    SubnetConfig
-                                ).parameters.keys()
-                            },
-                        )
-                    )
-            except:
-                raise docker_exceptions.FailedToBuildDockerNetwork(
-                    f"failed to get subnets configs"
-                )
-
-            try:
-                net.deploy(subnet_configs=subnet_configs)
-            except Exception as err:
-                raise docker_exceptions.FailedToBuildDockerNetwork(
-                    f"failed to deploy the network {net.inf_name}"
-                ) from err
-
             try:
                 conn_node_map = net_data["conn_node_map"]
             except Exception as err:

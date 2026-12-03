@@ -1,23 +1,3 @@
-"""Регрессионные тесты для issue #43 «Исправить ошибки».
-
-Нумерация тестов: ``test_REGR_<пункт issue>_<номер теста в пункте>__<описание>``.
-Один пункт issue можно запустить целиком, например:
-
-    uv run pytest -m integration -k REGR_3 -vv
-
-Пункты issue:
-    1 - ``network.connect/disconnect`` по имени узла (``Node | str``)
-    2 - неудачный ``node.deploy()`` оставляет узел в состоянии ``DEPLOYED``
-    3 - адреса не освобождаются при ``node.undeploy()`` / ``node.remove()``
-    4 - ``make_snapshot`` при остановленных узлах / пустой инфраструктуре
-    5 - ``node.update`` без ``cpu_limit`` / ``mem_limit``
-    6 - ``destroy_infra`` останавливается на первой ошибке
-
-Тесты описывают ожидаемое поведение ПОСЛЕ исправления. Решения, которые в issue
-не зафиксированы, намеренно проверяются мягко (см. комментарии у
-``DESTROY_ERRORS`` и в тестах пункта 5).
-"""
-
 import ipaddress
 import os
 import tarfile
@@ -47,7 +27,7 @@ from .fixtures import check_exit_code
 
 from .fixtures import CONTAINER_MOUNT_DIR
 
-pytestmark = pytest.mark.integration
+pytestmark = pytest.mark.docker
 
 
 def _docker_daemon_available() -> bool:
@@ -65,11 +45,7 @@ skip_if_no_docker = pytest.mark.skipif(
     reason="can not access the docker daemon",
 )
 
-# Что именно должен бросить destroy_infra(), если часть ресурсов удалить не
-# удалось, в issue не зафиксировано. Контракт `Deployer.destroy_infra` говорит
-# про `RemoveError`; допускаем также `ClearError` (его бросают узлы и сети) и
-# `ExceptionGroup` (если исправление агрегирует ошибки). Когда форма ошибки
-# будет выбрана, кортеж стоит сузить до одного типа.
+
 DESTROY_ERRORS = (
     common_exceptions.RemoveError,
     common_exceptions.ClearError,
@@ -85,11 +61,12 @@ def _node_config(**kwargs) -> NodeConfig:  # type: ignore
 
 
 def _deploy_net(net, subnet: ipaddress.IPv4Network, label: str = "1") -> None:  # type: ignore
-    net.deploy(
+    net.configure_deploy(
         subnet_configs=[
             SubnetConfig(label=label, subnet=subnet, gateway=next(subnet.hosts()))
         ]
     )
+    net.deploy()
 
 
 def _free_hosts(subnet: ipaddress.IPv4Network, count: int):
@@ -219,7 +196,6 @@ class TestConnectByNodeName:
         a.start()
         b.start()
 
-        # `a` подключается по имени, `b` - по объекту
         net.connect(node="node_a", subnet_label="1", addr=a_ip)
         net.connect(node=b, subnet_label="1", addr=b_ip)
 
@@ -319,8 +295,9 @@ class TestFailedNodeDeploy:
     ):
         node = deployer.node_from_config(name="node", config=_node_config())
 
+        node.configure_deploy(bind_mount_configs=self._duplicate_mounts(host_temp_dir))
         with pytest.raises(docker_exceptions.DockerDeployError):
-            node.deploy(bind_mount_configs=self._duplicate_mounts(host_temp_dir))
+            node.deploy()
 
         assert node.state is EntityState.NOT_DEPLOYED
 
@@ -329,8 +306,9 @@ class TestFailedNodeDeploy:
     ):
         node = deployer.node_from_config(name="node", config=_node_config())
 
+        node.configure_deploy(bind_mount_configs=self._duplicate_mounts(host_temp_dir))
         with pytest.raises(docker_exceptions.DockerDeployError):
-            node.deploy(bind_mount_configs=self._duplicate_mounts(host_temp_dir))
+            node.deploy()
 
         # а не AttributeError на отсутствующем контейнере
         with pytest.raises(common_exceptions.EntityIsNotDeployed):
@@ -351,17 +329,19 @@ class TestFailedNodeDeploy:
 
         node = deployer.node_from_config(name="node", config=_node_config())
 
+        node.configure_deploy(bind_mount_configs=self._duplicate_mounts(host_temp_dir))
         with pytest.raises(docker_exceptions.DockerDeployError):
-            node.deploy(bind_mount_configs=self._duplicate_mounts(host_temp_dir))
+            node.deploy()
 
         # повторный deploy с корректными опциями проходит и использует именно их
-        node.deploy(
+        node.configure_deploy(
             bind_mount_configs=[
                 BindMountConfig(
                     host_mnt=BindMount(src=host_temp_dir), dst=CONTAINER_MOUNT_DIR
                 )
             ]
         )
+        node.deploy()
         assert node.state is EntityState.DEPLOYED
 
         node.start()
@@ -376,8 +356,9 @@ class TestFailedNodeDeploy:
     ):
         node = deployer.node_from_config(name="node", config=_node_config())
 
+        node.configure_deploy(bind_mount_configs=self._duplicate_mounts(host_temp_dir))
         with pytest.raises(docker_exceptions.DockerDeployError):
-            node.deploy(bind_mount_configs=self._duplicate_mounts(host_temp_dir))
+            node.deploy()
 
         client = docker.from_env()
         try:
@@ -580,9 +561,6 @@ class TestSnapshotStoppedNodes:
 
 @skip_if_no_docker
 class TestNodeUpdatePartialConfig:
-    # Что означает `None` в новом конфиге ("не менять" или "снять лимит"), в
-    # issue не сказано, поэтому тесты проверяют только то, что ЗАДАНО в новом
-    # конфиге, и что узел после update остаётся работоспособным.
 
     @staticmethod
     def _running_node(deployer: DockerDeployer):
