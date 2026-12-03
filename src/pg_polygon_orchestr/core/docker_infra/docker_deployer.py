@@ -5,9 +5,10 @@ import concurrent.futures as pool
 import os
 
 from ..exception import docker_exceptions, common_exceptions
-from ..infra import Node, Network, Deployer
+from ..infra import Deployer
 from ..common_interfaces import EntityRegistry
 from ..common_types import InfraType, SnapshotDescription
+from ..infra.network_manager import NetworkManager
 from .docker_volume import DockerVolume
 from .docker_node import DockerNode
 from .docker_network import DockerNetwork
@@ -24,15 +25,16 @@ class DockerDeployer(Deployer):
         self.__docker_networks: EntityRegistry = EntityRegistry()
         self.__docker_volumes: EntityRegistry = EntityRegistry()
         self.__docker_session: DockerClientSession = DockerClientSession()
+        self.__network_manager = NetworkManager()
 
     # ----- интерфейсные методы
 
-    def node_from_config(self, name: str, config: NodeConfig) -> Node:
+    def node_from_config(self, name: str, config: NodeConfig) -> DockerNode:
         d_node = DockerNode(
             name=name,
             config=config,
             session=self.__docker_session,
-            shared_volume_registry=self.__docker_volumes,
+            network_manager=self.__network_manager,
         )
 
         if self.__docker_nodes.put_object_in_registry(entity=d_node):
@@ -43,12 +45,13 @@ class DockerDeployer(Deployer):
                 self.__docker_nodes.get_entity_by_name(d_node.inf_name),
             )
 
-    def network_from_config(self, name: str, config: NetConfig) -> Network:
+    def network_from_config(self, name: str, config: NetConfig) -> DockerNetwork:
         d_net = DockerNetwork(
             name=name,
             config=config,
             session=self.__docker_session,
             shared_node_registry=self.__docker_nodes,
+            network_manager=self.__network_manager,
         )
 
         if self.__docker_networks.put_object_in_registry(entity=d_net):
@@ -80,12 +83,14 @@ class DockerDeployer(Deployer):
         self.__docker_session.close()
 
     @property
-    def nodes(self) -> Mapping[str, Node]:
-        return typing.cast(Mapping[str, Node], self.__docker_nodes.get_name_map())
+    def nodes(self) -> Mapping[str, DockerNode]:
+        return typing.cast(Mapping[str, DockerNode], self.__docker_nodes.get_name_map())
 
     @property
-    def network(self) -> Mapping[str, Network]:
-        return typing.cast(Mapping[str, Network], self.__docker_networks.get_name_map())
+    def network(self) -> Mapping[str, DockerNetwork]:
+        return typing.cast(
+            Mapping[str, DockerNetwork], self.__docker_networks.get_name_map()
+        )
 
     @property
     def docker_volumes(self) -> Mapping[str, DockerVolume]:

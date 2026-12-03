@@ -14,7 +14,7 @@ from .fixtures import TEST_FILE_SIZE_MB
 from .fixtures import SLOW_RATE_BYTES_PER_SEC
 from .fixtures import MIN_EXPECTED_SLOWDOWN
 
-pytestmark = pytest.mark.integration
+pytestmark = pytest.mark.docker
 
 
 def _docker_daemon_available() -> bool:
@@ -153,7 +153,7 @@ class TestDockerDeployerIntegration:
         node.start()
 
         for var, value in env.items():
-            echo_result = node.exec(command=f'sh -c "echo ${var}"')
+            echo_result = node.exec(command=f"echo ${var}")
 
             assert check_exit_code(exec_result=echo_result, expected=0, equal=True)
 

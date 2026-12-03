@@ -15,7 +15,7 @@ from .fixtures import ipv4_subnet
 from .fixtures import generate_private_subnets
 from .fixtures import check_exit_code
 
-pytestmark = pytest.mark.integration
+pytestmark = pytest.mark.docker
 
 
 def _docker_daemon_available() -> bool:
@@ -70,11 +70,12 @@ class TestDockerNetwork:
         subnet_hosts_iter = ipv4_subnet.hosts()
         gateway = next(subnet_hosts_iter)
 
-        net.deploy(
+        net.configure_deploy(
             subnet_configs=[
                 SubnetConfig(label="1", subnet=ipv4_subnet, gateway=gateway)
             ]
         )
+        net.deploy()
 
         net.connect(node=a, subnet_label=net.subnets()[0].label)
         net.connect(node=b, subnet_label=net.subnets()[0].label)
@@ -123,11 +124,12 @@ class TestDockerNetwork:
         hosts = ipv4_subnet.hosts()
         gateway = next(hosts)
 
-        net.deploy(
+        net.configure_deploy(
             subnet_configs=[
                 SubnetConfig(label="1", subnet=ipv4_subnet, gateway=gateway)
             ]
         )
+        net.deploy()
 
         net.connect(node=a, subnet_label=net.subnets()[0].label)
         net.connect(node=b, subnet_label=net.subnets()[0].label)
@@ -180,11 +182,12 @@ class TestDockerNetwork:
         docker_nets = [net1, net2, net3, net4]
 
         for i in range(len(subnets)):
-            docker_nets[i].deploy(
+            docker_nets[i].configure_deploy(
                 subnet_configs=[
                     SubnetConfig(label="1", subnet=subnets[i], gateway=gateways[i])
                 ]
             )
+            docker_nets[i].deploy()
 
         routes = [
             (a, c, b, net1, net2),
@@ -215,7 +218,7 @@ class TestDockerNetwork:
 
         for node in [a, b, c, d]:
             node.exec(
-                "sh -c 'apt-get update -qq && apt-get install -y iproute2 iputils-ping traceroute'"
+                "apt-get update -qq && apt-get install -y iproute2 iputils-ping traceroute"
             )
 
         for source, target, middle_node, source_net, target_net in routes:
@@ -285,16 +288,18 @@ class TestDockerNetwork:
         subnets = generate_private_subnets(count=2)
         gateways = [next(subnet.hosts()) for subnet in subnets]
 
-        net1.deploy(
+        net1.configure_deploy(
             subnet_configs=[
                 SubnetConfig(label="1", subnet=subnets[0], gateway=gateways[0])
             ]
         )
-        net2.deploy(
+        net1.deploy()
+        net2.configure_deploy(
             subnet_configs=[
                 SubnetConfig(label="1", subnet=subnets[1], gateway=gateways[1])
             ]
         )
+        net2.deploy()
 
         a.start()
         b.start()
@@ -382,13 +387,14 @@ class TestDockerNetwork:
         a.deploy()
         a.start()
 
-        net.deploy(
+        net.configure_deploy(
             subnet_configs=[
                 SubnetConfig(
                     label="1", subnet=ipv4_subnet, gateway=next(ipv4_subnet.hosts())
                 )
             ]
         )
+        net.deploy()
         net.connect(node=a, subnet_label=net.subnets()[0].label)
 
         ipv4_addr = net.get_node_connection_info(node=a).addr
@@ -425,11 +431,12 @@ class TestDockerNetwork:
             static_ip = next(hosts)
 
         node.deploy()
-        net.deploy(
+        net.configure_deploy(
             subnet_configs=[
                 SubnetConfig(label="1", subnet=str(ipv4_subnet), gateway=gateway)
             ]
         )
+        net.deploy()
 
         node.start()
         net.connect(node=node, subnet_label=net.subnets()[0].label, addr=static_ip)
@@ -462,11 +469,12 @@ class TestDockerNetwork:
 
         a.deploy()
         b.deploy()
-        net.deploy(
+        net.configure_deploy(
             subnet_configs=[
                 SubnetConfig(label="1", subnet=ipv4_subnet, gateway=gateway)
             ]
         )
+        net.deploy()
 
         a.start()
         b.start()

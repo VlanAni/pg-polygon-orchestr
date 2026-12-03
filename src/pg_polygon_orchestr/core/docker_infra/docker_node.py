@@ -7,19 +7,17 @@ import docker.models.containers as dockerapi_containers
 import docker.types as dockerapi_types
 import time
 import uuid
-import typing
 
 from ..infra_configs import NodeConfig
 from ..infra import Node
 from ..exception import docker_exceptions, common_exceptions
-from ..common_interfaces import EntityRegistry
 from ..docker_utils import docker_session
 from ..common_types import (
     InfraType,
     EntityState,
     ExecResult,
 )
-from . import docker_network as dnet
+from ..infra.network_manager import NetworkManager
 from . import volume_mount_config as vmc
 from ..mount import BindMountConfig
 
@@ -30,7 +28,7 @@ class DockerNode(Node):
         name: str,
         config: NodeConfig,
         session: docker_session.DockerClientSession,
-        shared_volume_registry: EntityRegistry,
+        network_manager: NetworkManager,
         id: uuid.UUID | None = None,
     ) -> None:
 
@@ -44,76 +42,56 @@ class DockerNode(Node):
         self.__dimg: dockerapi_images.Image | None = None
         self.__dcont: dockerapi_containers.Container | None = None
 
-        self.__bind_mounted: list[BindMountConfig] = list()
-        self.__mounted_volumes: list[vmc.VolumeMountConfig] = list()
-        self.__conn_nets: list[dnet.DockerNetwork] = []
+        self.__bind_mount_configs: list[BindMountConfig] = []
+        self.__volume_mount_configs: list[vmc.VolumeMountConfig] = []
+        self.__network_manager = network_manager
 
     # ----- Интерфейсные методы
 
-    def deploy(
-        self, **options: list[BindMountConfig] | list[vmc.VolumeMountConfig]
+    def configure_deploy(
+        self,
+        *,
+        bind_mount_configs: list[BindMountConfig] | None = None,
+        volume_mount_configs: list[vmc.VolumeMountConfig] | None = None,
     ) -> None:
-        if self.__is_state_as_required(required=EntityState.REMOVED):
-            raise common_exceptions.EntityIsRemovedException(
-                f"the node {self.__inf_name} is removed"
+        self._require_not_deployed()
+        if bind_mount_configs is not None and (
+            not isinstance(bind_mount_configs, list)
+            or any(
+                not isinstance(config, BindMountConfig) for config in bind_mount_configs
+            )
+        ):
+            raise docker_exceptions.DockerDeployError(
+                "bind_mount_configs must be a list of BindMountConfig"
+            )
+        if volume_mount_configs is not None and (
+            not isinstance(volume_mount_configs, list)
+            or any(
+                not isinstance(config, vmc.VolumeMountConfig)
+                for config in volume_mount_configs
+            )
+        ):
+            raise docker_exceptions.DockerDeployError(
+                "volume_mount_configs must be a list of VolumeMountConfig"
             )
 
-        if self.__is_state_as_required(required=EntityState.DEPLOYED):
-            raise common_exceptions.EntityIsAlreadyDeployed(
-                f"the node {self.__inf_name} is already deployed"
-            )
+        if bind_mount_configs is not None:
+            self.__bind_mount_configs = bind_mount_configs.copy()
+        if volume_mount_configs is not None:
+            self.__volume_mount_configs = volume_mount_configs.copy()
 
-        bind_mount_configs: list[BindMountConfig]
-
-        if "bind_mount_configs" in options:
-            raw_bind_mounts = options["bind_mount_configs"]
-            try:
-                if not _validate_bind_mounts(raw_bind_mounts):
-                    raise docker_exceptions.DockerDeployError(
-                        "not a list of BindMountConfig"
-                    )
-            except Exception as err:
-                raise docker_exceptions.DockerDeployError(
-                    "not a list of BindMountConfig"
-                ) from err
-            bind_mount_configs = raw_bind_mounts
-        else:
-            bind_mount_configs = []
-
-        volume_mount_configs: list[vmc.VolumeMountConfig]
-
-        if "volume_mount_configs" in options:
-            raw_volume_mounts = options["volume_mount_configs"]
-            try:
-                if not _validate_volume_mounts(raw_volume_mounts):
-                    raise docker_exceptions.DockerDeployError(
-                        "not a list of VolumeMountConfig"
-                    )
-            except Exception as err:
-                raise docker_exceptions.DockerDeployError(
-                    "not a list of VolumeMountConfig"
-                ) from err
-            volume_mount_configs = raw_volume_mounts
-        else:
-            volume_mount_configs = []
-
-        self.__deploy(
-            bind_mount_configs=bind_mount_configs,
-            volume_mount_configs=volume_mount_configs,
-        )
+    def deploy(self) -> None:
+        self._require_not_deployed()
+        self.__deploy()
 
     def undeploy(self) -> None:
-        if self.__is_state_as_required(required=EntityState.REMOVED):
-            raise common_exceptions.EntityIsRemovedException(
-                f"the node {self.__inf_name} is removed"
-            )
-
-        if self.__is_state_as_required(required=EntityState.NOT_DEPLOYED):
+        if self.state is EntityState.REMOVED:
+            self._require_not_deployed()
+        if self.state is EntityState.NOT_DEPLOYED and self.__dimg is None:
             raise common_exceptions.EntityIsNotDeployed(
-                f"the node {self.__inf_name} is not deployed"
+                f"the node {self.inf_name} is not deployed"
             )
-
-        self.__clear()
+        self.__delete_resources(force=False)
 
     def start(self) -> None:
         if self.__is_state_as_required(required=EntityState.REMOVED):
@@ -141,7 +119,14 @@ class DockerNode(Node):
 
         self.__stop(timeout=timeout)
 
-    def exec(self, command: str) -> ExecResult:
+    def exec(
+        self,
+        command: str,
+        *,
+        user: str = "",
+        environment: dict[str, str] | None = None,
+        workdir: str | None = None,
+    ) -> ExecResult:
         if self.__is_state_as_required(required=EntityState.REMOVED):
             raise common_exceptions.EntityIsRemovedException(
                 f"the node {self.__inf_name} is removed"
@@ -152,7 +137,9 @@ class DockerNode(Node):
                 f"the node {self.__inf_name} is not deployed"
             )
 
-        return self.__exec(command=command)
+        return self.__exec(
+            command=command, user=user, environment=environment, workdir=workdir
+        )
 
     def update(self, new_config: NodeConfig) -> None:
         if self.__is_state_as_required(required=EntityState.REMOVED):
@@ -163,12 +150,13 @@ class DockerNode(Node):
         self.__update(new_config=new_config)
 
     def remove(self) -> None:
-        if self.__is_state_as_required(required=EntityState.REMOVED):
-            raise common_exceptions.EntityIsRemovedException(
-                f"the node {self.__inf_name} is removed"
-            )
+        if self.state is EntityState.REMOVED:
+            self._require_not_deployed()
 
-        self.__remove()
+        self.__delete_resources(force=True)
+        self.__bind_mount_configs.clear()
+        self.__volume_mount_configs.clear()
+        self.__state = EntityState.REMOVED
 
     @property
     def type(self) -> InfraType:
@@ -193,8 +181,16 @@ class DockerNode(Node):
             "uuid": self.__uuid,
             "name": self.__inf_name,
             "state": self.__state,
-            "bind_mount_configs": self.__bind_mounted,
-            "volume_mount_configs": _filter_volumes(vmcs=self.__mounted_volumes),
+            "bind_mount_configs": self.__bind_mount_configs.copy(),
+            "volume_mount_configs": [
+                mount
+                for mount in self.__volume_mount_configs
+                if mount.volume.state is EntityState.DEPLOYED
+                or (
+                    self.state is EntityState.NOT_DEPLOYED
+                    and mount.volume.state is EntityState.NOT_DEPLOYED
+                )
+            ],
             "config": self.__config,
         }
 
@@ -208,153 +204,94 @@ class DockerNode(Node):
 
     # ------ приватные коллбеки
 
-    def __deploy(
-        self,
-        bind_mount_configs: list[BindMountConfig] = [],
-        volume_mount_configs: list[vmc.VolumeMountConfig] = [],
-    ) -> None:
+    def __deploy(self) -> None:
+        docker_mounts = [
+            dockerapi_types.Mount(
+                target=mount.dst,
+                source=mount.host_mnt.src,
+                type="bind",
+                read_only=mount.dock_mnt_opts.ro,
+            )
+            for mount in self.__bind_mount_configs
+        ]
+        docker_mounts.extend(
+            dockerapi_types.Mount(
+                target=mount.dst,
+                source=mount.volume.real_name,
+                type="volume",
+                read_only=mount.ro,
+                no_copy=mount.no_copy,
+                subpath=mount.subpath,
+            )
+            for mount in self.__volume_mount_configs
+        )
 
-        already_have_image: bool = False
-
-        if self.__dimg and self.__ditag:
-            already_have_image = True
-        else:
-            image_tag = f"{str(self.__uuid)}:v0"
-            self.__ditag = image_tag
+        built_image = self.__dimg is None
+        if built_image:
+            image_tag = f"{self.uuid}:v0"
             try:
-
-                if self.__config is None:
-                    raise docker_exceptions.DockerDeployError(f"the config is None")
-
-                image = self.__clsession.ask_to_build_image(
+                self.__dimg = self.__clsession.ask_to_build_image(
                     config=self.__config, image_tag=image_tag
                 )
-
-                self.__dimg = image
-            except docker_exceptions.ImageBuildError as err:
+            except (
+                docker_exceptions.ImageBuildError,
+                docker_exceptions.ResourceCreationError,
+            ) as err:
                 raise docker_exceptions.DockerDeployError(
-                    f"failed to build a docker image: {err}"
+                    f"failed to build a docker image for {self.inf_name}"
                 ) from err
+            self.__ditag = image_tag
 
+        assert self.__dimg is not None
         try:
-
-            docker_mounts: list[dockerapi_types.Mount] = []
-
-            for bmc in bind_mount_configs:
-                docker_mounts.append(
-                    dockerapi_types.Mount(
-                        target=bmc.dst,
-                        source=bmc.host_mnt.src,
-                        type="bind",
-                        read_only=bmc.dock_mnt_opts.ro,
-                    )
-                )
-
-            for vmc in volume_mount_configs:
-                docker_mounts.append(
-                    dockerapi_types.Mount(
-                        target=vmc.dst,
-                        source=vmc.volume.real_name,
-                        type="volume",
-                        read_only=vmc.ro,
-                        no_copy=vmc.no_copy,
-                        subpath=vmc.subpath,
-                    )
-                )
-
-            container = self.__clsession.ask_to_create_a_container(  # type: ignore
-                image=self.__dimg,  # type: ignore
-                config=self.__config,  # type: ignore
-                name=str(self.__uuid),
+            self.__dcont = self.__clsession.ask_to_create_a_container(
+                image=self.__dimg,
+                config=self.__config,
+                name=self.real_name,
                 mounts=docker_mounts,
             )
-
-            self.__dcont = container
-            self.__bind_mounted = bind_mount_configs.copy()
-            self.__mounted_volumes = volume_mount_configs.copy()
-
         except docker_exceptions.ResourceCreationError as err:
-
-            self.__bind_mounted.clear()
-            self.__mounted_volumes.clear()
-
-            if not (already_have_image):
+            if built_image:
                 try:
                     self.__clsession.ask_to_delete_image(image=self.__ditag)
-                except Exception:
-                    pass
-
-                self.__ditag = ""
-                self.__dimg = None
+                except docker_exceptions.FailedToDeleteAnImage as cleanup_err:
+                    err.add_note(
+                        f"failed to clean up image {self.__ditag}: {cleanup_err}"
+                    )
+                else:
+                    self.__ditag = ""
+                    self.__dimg = None
 
             raise docker_exceptions.DockerDeployError(
-                f"failed to create a docker container for the node {self.__inf_name}"
+                f"failed to create a docker container for the node {self.inf_name}"
             ) from err
 
         self.__state = EntityState.DEPLOYED
 
-    def __clear(self) -> None:
-
-        for net in self.__conn_nets:
-            if self.__is_state_as_required(required=EntityState.DEPLOYED):
-                try:
-                    net.disconnect(node=self)  # pyright: ignore[reportPrivateUsage]
-                except common_exceptions.AlreadyDisconnectedError:
-                    pass
-
-        try:
-            if self.__dcont is not None:
-                self.__dcont.remove()
-            self.__clsession.ask_to_delete_image(image=self.__ditag)
-        except docker.errors.APIError as err:
-            raise docker_exceptions.DockerClearError(
-                f"failed to remove node's {self.__inf_name} container"
-            ) from err
-        except docker_exceptions.FailedToDeleteAnImage as err:
-            raise docker_exceptions.DockerClearError(
-                f"failed to remove node' {self.__inf_name} image {self.__ditag}"
-            ) from err
-
-        self.__dcont = None
-        self.__ditag = ""
-        self.__dimg = None
-        self.__bind_mounted.clear()
-        self.__mounted_volumes.clear()
-        self.__state = EntityState.NOT_DEPLOYED
-
-        self.__conn_nets = []
-
-    def __remove(self) -> None:
-
-        for net in self.__conn_nets:
-            if self.__is_state_as_required(required=EntityState.DEPLOYED):
-                try:
-                    net.disconnect(node=self)  # pyright: ignore[reportPrivateUsage]
-                except common_exceptions.AlreadyDisconnectedError:
-                    pass
-
-        if self.__is_state_as_required(required=EntityState.DEPLOYED):
+    def __delete_resources(self, *, force: bool) -> None:
+        if self.__dcont is not None:
             try:
-                if self.__dcont is not None:
-                    self.__dcont.remove(force=True)
-                self.__clsession.ask_to_delete_image(image=self.__ditag)
-            except docker.errors.APIError as err:
+                self.__dcont.remove(force=force)
+            except docker.errors.NotFound:
+                pass
+            except docker.errors.DockerException as err:
                 raise docker_exceptions.DockerClearError(
-                    f"failed to force remove node's {self.__inf_name} container"
+                    f"failed to remove the container for {self.inf_name}"
                 ) from err
+
+            self.__network_manager.release_node(self.uuid)
+            self.__dcont = None
+            self.__state = EntityState.NOT_DEPLOYED
+
+        if self.__ditag:
+            try:
+                self.__clsession.ask_to_delete_image(image=self.__ditag)
             except docker_exceptions.FailedToDeleteAnImage as err:
                 raise docker_exceptions.DockerClearError(
-                    f"failed to force remove node's {self.__inf_name} image {self.__ditag}"
+                    f"failed to remove image {self.__ditag} for {self.inf_name}"
                 ) from err
-
-        self.__dcont = None
-        self.__ditag = ""
-        self.__dimg = None
-        self.__config = None
-        self.__bind_mounted.clear()
-        self.__state = EntityState.REMOVED
-
-        self.__conn_nets = []
+            self.__ditag = ""
+            self.__dimg = None
 
     def __start(self) -> None:
         try:
@@ -386,17 +323,32 @@ class DockerNode(Node):
                 f"cannot stop the container {self.__dcont.name}: {err}"  # type: ignore
             ) from err
 
-    def __exec(self, command: str) -> ExecResult:
+    def __exec(
+        self,
+        command: str,
+        *,
+        user: str,
+        environment: dict[str, str] | None,
+        workdir: str | None,
+    ) -> ExecResult:
+        container = self.__dcont
+        assert container is not None
         try:
-            self.__dcont.reload()  # type: ignore
+            container.reload()
 
-            if self.__dcont.status != "running":  # type: ignore
+            if container.status != "running":
                 raise docker_exceptions.ExecOnContainerError(
                     f"the node {self.__inf_name} is stopped"
                 )
 
             start = time.perf_counter_ns()
-            result = self.__dcont.exec_run(command, demux=True)  # type: ignore
+            result = container.exec_run(
+                ["sh", "-c", command],
+                demux=True,
+                user=user,
+                environment=environment,
+                workdir=workdir,
+            )
             end = time.perf_counter_ns()
 
             exit_code = result.exit_code
@@ -412,7 +364,7 @@ class DockerNode(Node):
         except docker.errors.APIError as err:
 
             raise docker_exceptions.ExecOnContainerError(
-                f"cannot execute the command {command} on the container {self.__dcont.name}"  # type: ignore
+                f"cannot execute the command {command} on the container {container.name}"
             ) from err
 
     def __update(self, new_config: NodeConfig) -> None:
@@ -434,9 +386,6 @@ class DockerNode(Node):
                 ) from err
 
     # ------ докер-специфичные функции (пользователю они не нужны)
-
-    def _docker_container_id(self) -> str:
-        return self.__dcont.id  # type: ignore
 
     def _docker_commit(self, pause: bool = True) -> tuple[dockerapi_images.Image, str]:
         if self.__is_state_as_required(required=EntityState.REMOVED):
@@ -477,43 +426,7 @@ class DockerNode(Node):
         self.__dimg = image
         self.__ditag = image_tag
 
-    def _push_connected_network(self, network: dnet.DockerNetwork) -> None:
-        self.__conn_nets.append(network)
-
     # ------ приватные проверки
 
     def __is_state_as_required(self, required: EntityState) -> bool:
         return self.__state is required
-
-
-def _filter_volumes(vmcs: list[vmc.VolumeMountConfig]) -> list[vmc.VolumeMountConfig]:
-    filtered_volumes: list[vmc.VolumeMountConfig] = []
-
-    for vmc in vmcs:
-        if vmc.volume.state == EntityState.DEPLOYED:
-            filtered_volumes.append(vmc)
-
-    return filtered_volumes
-
-
-def _validate_bind_mounts(value: Any) -> typing.TypeGuard[list[BindMountConfig]]:
-    if not _is_list_of(value, BindMountConfig):
-        raise TypeError(f"'bind_mounts' must be list[MountConfig], but: {value!r}")
-    return True
-
-
-def _validate_volume_mounts(
-    value: Any,
-) -> typing.TypeGuard[list[vmc.VolumeMountConfig]]:
-    if not _is_list_of(value, vmc.VolumeMountConfig):
-        raise TypeError(
-            f"'volume_mounts' must be list[VolumeMountConfig], but: {value!r}"
-        )
-    return True
-
-
-def _is_list_of(value: typing.Any, item_type: type) -> bool:
-    if isinstance(value, list):
-        return all(isinstance(item, item_type) for item in value)  # type: ignore
-
-    return False

@@ -18,7 +18,14 @@ class Node(Entity):
         pass
 
     @abstractmethod
-    def exec(self, command: str) -> ExecResult | None:
+    def exec(
+        self,
+        command: str,
+        *,
+        user: str = "",
+        environment: dict[str, str] | None = None,
+        workdir: str | None = None,
+    ) -> ExecResult | None:
         pass
 
     @abstractmethod

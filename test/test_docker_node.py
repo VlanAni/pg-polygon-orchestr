@@ -7,7 +7,7 @@ from pg_polygon_orchestr import common_exceptions, docker_exceptions
 
 from .fixtures import deployer
 
-pytestmark = pytest.mark.integration
+pytestmark = pytest.mark.docker
 
 
 def _docker_daemon_available() -> bool:
@@ -255,6 +255,16 @@ class TestDockerNode:
         assert result.exit_code is not None and result.exit_code == 0
         assert "hello" in result.stdout and not (result.stderr)
         assert result.execution_time > 0
+
+        result = node.exec(
+            """printf '%s\\n' "$MESSAGE" | tr a-z A-Z; pwd; printf 'error\\n' >&2; exit 7""",
+            user="0",
+            environment={"MESSAGE": "hello world"},
+            workdir="/tmp",
+        )
+        assert result.exit_code == 7
+        assert result.stdout.splitlines() == ["HELLO WORLD", "/tmp"]
+        assert result.stderr == "error\n"
 
         node.stop(1)
         node.undeploy()
