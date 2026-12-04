@@ -12,6 +12,7 @@ from ..infra.network_manager import NetworkManager
 from .docker_volume import DockerVolume
 from .docker_node import DockerNode
 from .docker_network import DockerNetwork
+from ..backup.entities import DockerVolumeRecord, Manifest, NetworkRecord, NodeRecord
 from ..common_utils import SnapshotArchiveBuilder
 from ..docker_utils import docker_image_save, DockerClientSession
 from ..infra_configs import NodeConfig, NetConfig
@@ -122,7 +123,7 @@ class DockerDeployer(Deployer):
         ) as s:
 
             try:
-                s.add_json_object_info(tag="meta.json", obj=self)
+                s.add_json_object_info(tag="meta.json", obj=self, model=Manifest)
             except common_exceptions.MakeSnapshotError as err:
                 s.destroy_tar()
 
@@ -133,7 +134,7 @@ class DockerDeployer(Deployer):
             for network_uuid, network in self.__docker_networks.get_uuid_map().items():
                 try:
                     s.add_json_object_info(
-                        tag=f"networks/{str(network_uuid)}.json", obj=network
+                        tag=f"networks/{str(network_uuid)}.json", obj=network, model=NetworkRecord
                     )
                 except common_exceptions.MakeSnapshotError as err:
                     s.destroy_tar()
@@ -165,7 +166,7 @@ class DockerDeployer(Deployer):
             for volume_uuid, volume in self.__docker_volumes.get_uuid_map().items():
                 try:
                     s.add_json_object_info(
-                        tag=f"volumes/{str(volume_uuid)}.json", obj=volume
+                        tag=f"volumes/{str(volume_uuid)}.json", obj=volume, model=DockerVolumeRecord
                     )
                 except common_exceptions.MakeSnapshotError as err:
                     s.destroy_tar()
@@ -185,9 +186,10 @@ class DockerDeployer(Deployer):
 
             for node_uuid, node in self.__docker_nodes.get_uuid_map().items():
                 try:
-                    s.add_json_object_info(tag=f"nodes/{str(node_uuid)}.json", obj=node)
+                    s.add_json_object_info(tag=f"nodes/{str(node_uuid)}.json", obj=node, model=NodeRecord)
                 except common_exceptions.MakeSnapshotError as err:
                     s.destroy_tar()
+                    self.__restart_stopped_nodes_after_snapshot(stopped_nodes)
 
                     raise common_exceptions.MakeSnapshotError(
                         f"failed to serialize the node {node.inf_name} with id {str(node_uuid)}"
@@ -295,7 +297,7 @@ class DockerDeployer(Deployer):
                         f"failed to restart all stopped nodes after making snapshot"
                     ) from err
 
-        return SnapshotDescription(name=snapshot_name)
+        return SnapshotDescription(name=snapshot_name or str(self.uuid))
 
     # ------ приватные методы
 
