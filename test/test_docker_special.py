@@ -14,7 +14,7 @@ from .fixtures import TEST_FILE_SIZE_MB
 from .fixtures import SLOW_RATE_BYTES_PER_SEC
 from .fixtures import MIN_EXPECTED_SLOWDOWN
 
-pytestmark = pytest.mark.docker
+pytestmark = pytest.mark.docker_linux_oriented
 
 
 def _docker_daemon_available() -> bool:

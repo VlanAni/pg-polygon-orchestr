@@ -2,11 +2,10 @@ import uuid
 import tarfile
 import pathlib
 import os
-import typing
-import json
 import io
 
 from ..exception import common_exceptions
+from ..backup.entities import Record
 from ..json import PgPolygonEncoder
 
 
@@ -40,14 +39,17 @@ class SnapshotArchiveBuilder:
 
     # ----- public methods
 
-    def add_json_object_info(self, tag: str, obj: typing.Any):
+    def add_json_object_info(self, tag: str, obj: object, model: type[Record] | None = None) -> None:
         if self.__tar_obj is None:
             raise common_exceptions.MakeSnapshotError(f"the snapshoter is not opened")
 
         try:
-            json_dump = json.dumps(
-                obj=obj, cls=PgPolygonEncoder, indent=4, ensure_ascii=False
-            ).encode("utf-8")
+            if model is None:
+                # Preserve the public helper for user-defined JSON entries.
+                payload = PgPolygonEncoder(ensure_ascii=False).encode(obj)
+            else:
+                payload = model.model_validate(obj).model_dump_json(indent=2)
+            json_dump = payload.encode("utf-8")
         except Exception as err:
             raise common_exceptions.MakeSnapshotError(
                 f"failed to serialize passed object"
