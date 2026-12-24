@@ -4,67 +4,69 @@ from typing import Any, Mapping
 
 from ..infra_object_type import InfraObjectType
 
-from .step import Step
-from ..actions.net_action import NetAction
-from ..actions.action import Action
+from . import step
+from ..actions import net_action as na
+from ..actions import action
 
 from ...common_types import SubnetConfig
 
 
-class NetStep(Step):
+class NetStep(step.Step):
 
     def __init__(
         self,
-        network_name: str,
-        action: NetAction,
-        node_name: str = "",
+        target_name: str,
+        action: na.NetAction,
+        node: str = "",
         subnet_configs: list[SubnetConfig] | None = None,
         subnet_label: str = "",
-        addr: ipaddress.IPv4Address | None = None,
+        addr: str | ipaddress.IPv4Address | None = None,
     ):
-        self.__network_name = network_name
-        self.__action: NetAction = action
+        self.__network_name = target_name
+        self.__action: na.NetAction = action
+        self.__args: dict[str, Any] = {}
 
         match action:
 
-            case NetAction.REMOVE:
+            case na.NetAction.CONFIGURE_DEPLOY:
 
-                self.__args: dict[str, Any] = {}
+                self.__args["subnet_configs"] = subnet_configs
+                return
 
-            case NetAction.DEPLOY:
+            case na.NetAction.CONNECT:
 
-                if subnet_configs is None:
+                if not node:
                     raise KeyError(
-                        "subnet_configs must be specified to deploy the network"
+                        "node identifier must be non-null for CONNECT operation"
                     )
 
-                self.__args = {
-                    "subnet_configs": subnet_configs,
-                }
+                if not subnet_label:
+                    raise KeyError(
+                        "subnet label must be non-null for CONNECT operation"
+                    )
 
-            case NetAction.DISCONNET if node_name is "":
+                self.__args["node"] = node
+                self.__args["subnet_label"] = subnet_label
+                self.__args["addr"] = addr
 
-                self.__args = {
-                    "node": node_name,
-                }
+                return
 
-            case NetAction.CONNECT if node_name is "":
+            case na.NetAction.DISCONNECT:
 
-                if not (subnet_label):
-                    self.__args = {
-                        "node": node_name,
-                        "subnet_label": subnet_label,
-                        "addr": addr,
-                    }
+                if not node:
+                    raise KeyError(
+                        "node identifier must be non-null for DISCONNECT operation"
+                    )
+
+                self.__args["node"] = node
+                return
 
             case _:
 
-                raise KeyError(
-                    f"node must be specified for connect/disconnect operations"
-                )
+                pass
 
     @property
-    def action(self) -> Action:
+    def action(self) -> action.Action:
         return self.__action
 
     @property
@@ -79,6 +81,6 @@ class NetStep(Step):
         return {
             "type": self.obj_type,
             "action": self.action,
-            "network_name": self.__network_name,
+            "target_name": self.__network_name,
             "args": self.args,
         }

@@ -1,74 +1,97 @@
 from types import MappingProxyType
 import typing
 
-from ..actions.action import Action
-from ..infra_object_type import InfraObjectType
+from ..actions import action
+from .. import infra_object_type as iot
 
-from .step import Step
-from ..actions.deployer_action import DeployerAction
+from . import step
+from ..actions import docker_deployer_action as dda
 
-from ...configs import Config
-from ...configs import NetConfig, NodeConfig, VolumeConfig
+from ... import common_interfaces as commonint
+from ... import infra_configs as iconf
 
 
-class DeployerStep(Step):
+class DockerDeployerStep(step.Step):
 
     def __init__(
         self,
-        action: DeployerAction,
+        action: dda.DockerDeployerAction,
         snapshot_name: str = "",
         online: bool = False,
+        timeoout_to_stop: int | None = None,
         name: str = "",
-        config: Config | None = None,
+        config: commonint.Config | None = None,
     ):
-        self.__action: DeployerAction = action
+        self.__action: dda.DockerDeployerAction = action
+
+        self.__args: dict[str, typing.Any] = {}
+
         match action:
 
-            case DeployerAction.MAKE_SNAPSHOT:
+            case dda.DockerDeployerAction.MAKE_SNAPSHOT:
 
-                self.__args: dict[str, typing.Any] = {
-                    "snapshot_name": snapshot_name,
-                    "online": online,
-                }
+                self.__args["snapshot_name"] = snapshot_name
+                self.__args["online"] = online
+                self.__args["timeout_to_stop"] = timeoout_to_stop
+
                 return
 
-            case DeployerAction.REMOVE_INFRASTRUCTURE:
-                self.__args = {}
+            case dda.DockerDeployerAction.NETWORK_FROM_CONFIG:
+
+                if not config:
+                    raise KeyError(f"config must be non-null")
+
+                if not name:
+                    raise KeyError(f"the name of the network must be non-null")
+
+                if not isinstance(config, iconf.NetConfig):
+                    raise KeyError(
+                        f"config must be of the type {type(iconf.NetConfig)}"
+                    )
+
+                self.__args["name"] = name
+                self.__args["config"] = config
+
                 return
 
-            case DeployerAction.PUT_NET_CONFIG if (not name) or (not config):
+            case dda.DockerDeployerAction.NODE_FROM_CONFIG:
 
-                if not isinstance(config, NetConfig):
-                    raise KeyError(f"config must be of the type {type(NetConfig)}")
+                if not config:
+                    raise KeyError(f"config must be non-null")
 
-            case DeployerAction.PUT_NODE_CONFIG if (not name) or (not config):
+                if not name:
+                    raise KeyError(f"the name of the network must be non-null")
 
-                if not isinstance(config, NodeConfig):
-                    raise KeyError(f"config must be of the type {type(NodeConfig)}")
+                if not isinstance(config, iconf.NodeConfig):
+                    raise KeyError(
+                        f"config must be of the type {type(iconf.NodeConfig)}"
+                    )
 
-            case DeployerAction.PUT_VOLUME_CONFIG if (not name) or (not config):
+                self.__args["name"] = name
+                self.__args["config"] = config
 
-                if not isinstance(config, VolumeConfig):
-                    raise KeyError(f"config must be of the type {type(VolumeConfig)}")
+                return
+
+            case dda.DockerDeployerAction.ADD_DOCKER_VOLUME:
+
+                if not name:
+                    raise KeyError(f"the name of the network must be non-null")
+
+                self.__args["name"] = name
+
+                return
 
             case _:
 
-                raise KeyError(
-                    f"name and config params must be non-null for put_*_config function"
-                )
-
-        self.__args = {
-            "name": name,
-            "config": config,
-        }
+                pass
 
     @property
-    def action(self) -> Action:
+    def action(self) -> action.Action:
         return self.__action
 
     @property
-    def obj_type(self) -> InfraObjectType:
-        return InfraObjectType.DEPLOYER
+    def obj_type(self) -> iot.InfraObjectType:
+        return iot.InfraObjectType.DEPLOYER
 
     @property
     def args(self) -> MappingProxyType[str, typing.Any]:
@@ -80,14 +103,3 @@ class DeployerStep(Step):
             "action": self.action,
             "args": self.args,
         }
-
-    @classmethod
-    def from_dict(cls, data: typing.Mapping[str, typing.Any]) -> Step:
-        try:
-            if data["type"] != InfraObjectType.DEPLOYER.name:
-                raise KeyError(f"step type must be DEPLOYER")
-        except Exception as err:
-            raise KeyError(f"failed to get the type") from err
-
-        try: 
-            action = InfraObjectType() data['action']

@@ -2,7 +2,7 @@ from typing import Any, Mapping
 
 from ..common_interfaces import Entity
 from ..exception import docker_exceptions, common_exceptions
-from ..docker_utils import DockerClientSession
+from . import DockerClientSession
 
 import docker.errors as dockerapi_errors
 import uuid

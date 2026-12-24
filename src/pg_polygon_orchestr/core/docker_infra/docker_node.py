@@ -17,8 +17,9 @@ from ..common_types import (
     EntityState,
     ExecResult,
 )
+
 from ..infra.network_manager import NetworkManager
-from . import volume_mount_config as vmc
+from ..docker_utils import volume_mount_config as vmc
 from ..mount import BindMountConfig
 
 
@@ -106,7 +107,7 @@ class DockerNode(Node):
 
         self.__start()
 
-    def stop(self, timeout: int) -> None:
+    def stop(self, timeout: int | None = 0) -> None:
         if self.__is_state_as_required(required=EntityState.REMOVED):
             raise common_exceptions.EntityIsRemovedException(
                 f"the node {self.__inf_name} is removed"

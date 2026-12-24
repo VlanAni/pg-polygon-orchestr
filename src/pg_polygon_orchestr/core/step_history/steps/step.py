@@ -1,4 +1,4 @@
-from abc import abstractmethod
+from abc import abstractmethod, ABC
 import types
 import typing
 
@@ -7,7 +7,7 @@ from ...serializable import Serializable
 from ..infra_object_type import InfraObjectType
 
 
-class Step(Serializable):
+class Step(Serializable, ABC):
 
     @property
     @abstractmethod

@@ -2,7 +2,9 @@ from .action import Action
 
 
 class NetAction(Action):
-    CONNECT = 0
-    DISCONNET = 1
-    DEPLOY = 2
+    CONFIGURE_DEPLOY = 0
+    DEPLOY = 1
+    UNDEPLOY = 2
     REMOVE = 3
+    CONNECT = 4
+    DISCONNECT = 5

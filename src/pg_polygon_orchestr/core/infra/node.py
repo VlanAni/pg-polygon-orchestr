@@ -14,7 +14,7 @@ class Node(Entity):
         pass
 
     @abstractmethod
-    def stop(self, timeout: int) -> None:
+    def stop(self, timeout: int | None = 0) -> None:
         pass
 
     @abstractmethod

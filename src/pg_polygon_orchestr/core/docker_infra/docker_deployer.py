@@ -9,7 +9,7 @@ from ..infra import Deployer
 from ..common_interfaces import EntityRegistry
 from ..common_types import InfraType, SnapshotDescription
 from ..infra.network_manager import NetworkManager
-from .docker_volume import DockerVolume
+from ..docker_utils.docker_volume import DockerVolume
 from .docker_node import DockerNode
 from .docker_network import DockerNetwork
 from ..backup.entities import DockerVolumeRecord, Manifest, NetworkRecord, NodeRecord
@@ -134,7 +134,9 @@ class DockerDeployer(Deployer):
             for network_uuid, network in self.__docker_networks.get_uuid_map().items():
                 try:
                     s.add_json_object_info(
-                        tag=f"networks/{str(network_uuid)}.json", obj=network, model=NetworkRecord
+                        tag=f"networks/{str(network_uuid)}.json",
+                        obj=network,
+                        model=NetworkRecord,
                     )
                 except common_exceptions.MakeSnapshotError as err:
                     s.destroy_tar()
@@ -166,7 +168,9 @@ class DockerDeployer(Deployer):
             for volume_uuid, volume in self.__docker_volumes.get_uuid_map().items():
                 try:
                     s.add_json_object_info(
-                        tag=f"volumes/{str(volume_uuid)}.json", obj=volume, model=DockerVolumeRecord
+                        tag=f"volumes/{str(volume_uuid)}.json",
+                        obj=volume,
+                        model=DockerVolumeRecord,
                     )
                 except common_exceptions.MakeSnapshotError as err:
                     s.destroy_tar()
@@ -186,7 +190,9 @@ class DockerDeployer(Deployer):
 
             for node_uuid, node in self.__docker_nodes.get_uuid_map().items():
                 try:
-                    s.add_json_object_info(tag=f"nodes/{str(node_uuid)}.json", obj=node, model=NodeRecord)
+                    s.add_json_object_info(
+                        tag=f"nodes/{str(node_uuid)}.json", obj=node, model=NodeRecord
+                    )
                 except common_exceptions.MakeSnapshotError as err:
                     s.destroy_tar()
                     self.__restart_stopped_nodes_after_snapshot(stopped_nodes)

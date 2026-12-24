@@ -7,6 +7,7 @@ import docker.errors
 from docker.models.networks import Network as DockerNetworkHandle
 
 from ..common_interfaces import EntityRegistry
+
 from ..common_types import (
     ConnectionInfo,
     EntityState,
@@ -14,11 +15,13 @@ from ..common_types import (
     SubnetConfig,
     SubnetInfo,
 )
+
 from ..common_types.subnet_desc import (
     AddressInUse,
     NetworkDoesNotHaveThisAddress,
     NoFreeAddressesInTheNetwork,
 )
+
 from ..docker_utils import docker_session
 from ..exception import common_exceptions, docker_exceptions
 from ..infra import Node, Network

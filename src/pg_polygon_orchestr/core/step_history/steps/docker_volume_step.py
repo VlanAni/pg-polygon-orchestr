@@ -4,13 +4,13 @@ from typing import Any, Mapping
 from ..infra_object_type import InfraObjectType
 
 from .step import Step
-from ..actions.volume_action import VolumeAction
+from ..actions.docker_volume_action import DockerVolumeAction
 from ..actions.action import Action
 
 
-class VolumeStep(Step):
+class DockerVolumeStep(Step):
 
-    def __init__(self, volume_name: str, action: VolumeAction):
+    def __init__(self, volume_name: str, action: DockerVolumeAction):
 
         self.__volume_name = volume_name
         self.__action = action
