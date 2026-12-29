@@ -9,6 +9,7 @@ from ...mount import mount_config as bmc
 from ...infra_configs import node_config as nc
 from ..actions import action
 from ...docker_utils import volume_mount_config as vmc
+from ...common_types import exec_result as er
 
 
 class NodeStep(Step):
@@ -25,6 +26,7 @@ class NodeStep(Step):
         user: str = "",
         environment: dict[str, str] | None = None,
         workdir: str | None = None,
+        exec_result: er.ExecResult | None = None,
     ):
         self.__node_name = node_name
         self.__action = action
@@ -50,15 +52,19 @@ class NodeStep(Step):
                 if not command:
                     raise KeyError("command must be specified to execute")
 
+                if exec_result is None:
+                    raise KeyError(
+                        "exec step must contain exit code and stdout & stderr log"
+                    )
+
                 self.__args["command"] = command
                 self.__args["user"] = user
                 self.__args["environment"] = environment
                 self.__args["workdir"] = workdir
 
-            case na.NodeAction.STOP:
+                self.__exec_result: er.ExecResult = exec_result
 
-                if not timeout:
-                    raise KeyError("timeout must be specified to stop")
+            case na.NodeAction.STOP:
 
                 self.__args["timeout"] = timeout
 
@@ -77,10 +83,18 @@ class NodeStep(Step):
     def args(self) -> MappingProxyType[str, Any]:
         return MappingProxyType(self.__args)
 
+    @property
+    def exec_result(self) -> er.ExecResult | None:
+        if self.action != na.NodeAction.EXEC:
+            return None
+
+        return self.__exec_result
+
     def serialize(self) -> Mapping[str, Any]:
         return {
             "type": self.obj_type,
             "action": self.action,
             "node_name": self.__node_name,
             "args": self.args,
+            "exec_result": self.exec_result,
         }

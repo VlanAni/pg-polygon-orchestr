@@ -20,11 +20,3 @@ class NetConfig(Config):
             result[f_name] = f_value
 
         return result
-
-    @classmethod
-    def from_dict(cls, data: typing.Mapping[str, typing.Any]) -> typing.Self:
-        docker_node_options = DockerNetworkConfigOptions.from_dict(
-            data=data["docker_net_options"]
-        )
-
-        return cls(docker_net_options=docker_node_options)

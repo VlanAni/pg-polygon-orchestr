@@ -2,13 +2,13 @@ from dataclasses import dataclass, fields
 import types
 import typing
 
-from ..serializable import Serializable, EasyDecodable
+from ..serializable import Serializable
 
 _DEFAULT_WORKDIR = "/app"
 _DEFAULT_KEEPALIVE_COMMAND: tuple[str, ...] = ("tail", "-f", "/dev/null")
 
 
-class DockerNodeConfigOptions(Serializable, EasyDecodable):
+class DockerNodeConfigOptions(Serializable):
 
     def __init__(
         self,
@@ -149,40 +149,9 @@ class DockerNodeConfigOptions(Serializable, EasyDecodable):
             "keep_image_command": self.__keep_image_command,
         }
 
-    @classmethod
-    def from_dict(
-        cls, data: typing.Mapping[str, typing.Any]
-    ) -> DockerNodeConfigOptions:
-        device_write_bps = data.get("device_write_bps")
-        device_read_bps = data.get("device_read_bps")
-
-        return cls(
-            cap_add=data.get("cap_add"),
-            cap_drop=data.get("cap_drop"),
-            environment=data.get("environment"),
-            detach_from_default_bridge=data.get("detach_from_default_bridge", False),
-            sysctls=data.get("sysctls"),
-            device_write_bps=(
-                [DeviceRateLimit.from_dict(d) for d in device_write_bps]
-                if device_write_bps
-                else None
-            ),
-            device_read_bps=(
-                [DeviceRateLimit.from_dict(d) for d in device_read_bps]
-                if device_read_bps
-                else None
-            ),
-            entrypoint=data.get("entrypoint", None),
-            command=data.get("command", None),
-            privileged=data.get("privileged", False),
-            hostname=data.get("hostname"),
-            workdir=data.get("workdir"),
-            keep_image_command=data.get("keep_image_command", False),
-        )
-
 
 @dataclass(frozen=True)
-class DeviceRateLimit(Serializable, EasyDecodable):
+class DeviceRateLimit(Serializable):
     device_path: str
     rate_bytes_per_sec: int
 
@@ -199,10 +168,3 @@ class DeviceRateLimit(Serializable, EasyDecodable):
 
     def serialize(self) -> typing.Mapping[str, typing.Any]:
         return {field.name: getattr(self, field.name) for field in fields(self)}
-
-    @classmethod
-    def from_dict(cls, data: typing.Mapping[str, typing.Any]) -> DeviceRateLimit:
-        return cls(
-            device_path=data.get("device_path"),  # type: ignore
-            rate_bytes_per_sec=data.get("rate_bytes_per_sec"),  # type: ignore
-        )

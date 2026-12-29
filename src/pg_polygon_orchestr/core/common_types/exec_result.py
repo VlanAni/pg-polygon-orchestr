@@ -1,8 +1,10 @@
 from dataclasses import dataclass
 
+from ..serializable import Serializable
+
 
 @dataclass(frozen=True)
-class ExecResult:
+class ExecResult(Serializable):
     """Результат выполнения команды
 
     `exit_code`: `int | None` - результат исполнения команды\n

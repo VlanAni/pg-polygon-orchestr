@@ -23,7 +23,3 @@ class Step(Serializable, ABC):
     @abstractmethod
     def args(self) -> types.MappingProxyType[str, typing.Any]:
         pass
-
-    @classmethod
-    @abstractmethod
-    def from_dict(cls, data: typing.Mapping[str, typing.Any]) -> Step: ...

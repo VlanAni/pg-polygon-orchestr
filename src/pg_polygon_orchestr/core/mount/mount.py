@@ -1,11 +1,11 @@
-from typing import Any, Mapping, Self
+from typing import Any, Mapping
 
-from ..serializable import Serializable, EasyDecodable
+from ..serializable import Serializable
 
 import pathlib
 
 
-class BindMount(Serializable, EasyDecodable):
+class BindMount(Serializable):
 
     def __init__(self, src: str) -> None:
         absolute = pathlib.Path(src).absolute()
@@ -21,7 +21,3 @@ class BindMount(Serializable, EasyDecodable):
 
     def serialize(self) -> Mapping[str, Any]:
         return {"src": self.__src}
-
-    @classmethod
-    def from_dict(cls, data: Mapping[str, Any]) -> Self:
-        return cls(src=data["src"])
